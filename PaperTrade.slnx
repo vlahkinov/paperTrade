@@ -1,8 +1,8 @@
 <Solution>
-  <Folder Name="/-src/">
-    <Project Path="-src/PaperTrade.Api/PaperTrade.Api.csproj" />
-  </Folder>
   <Folder Name="/src/">
     <Project Path="src/PaperTrade.Api/PaperTrade.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PaperTrade.Api.IntegrationTests/PaperTrade.Api.IntegrationTests.csproj" />
   </Folder>
 </Solution>
