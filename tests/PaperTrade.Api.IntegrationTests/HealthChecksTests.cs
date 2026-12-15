@@ -26,11 +26,7 @@ public sealed class HealthChecksTests : IAsyncLifetime
         await _postgres.StartAsync();
 
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(webHost =>
-            webHost.ConfigureAppConfiguration((_, configuration) =>
-                configuration.AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["ConnectionStrings:Postgres"] = _postgres.GetConnectionString()
-                })));
+            webHost.UseSetting("ConnectionStrings:Postgres", _postgres.GetConnectionString()));
 
         _client = _factory.CreateClient();
 

@@ -1,0 +1,5 @@
+# 0001: Optimistic concurrency with PostgreSQL xmin
+
+**Date:** 2026-12-15 · **Status:** Accepted
+
+State-machine entities (onboarding applications now, deposits and orders later) must not lose updates when two requests change the same row at once, for example a Verify racing a Reject, or two payment callbacks racing to settle one deposit. We use optimistic concurrency: each entity has a `uint Version` property mapped with `IsRowVersion()`, which Npgsql binds to PostgreSQL's `xmin` system column. Postgres changes `xmin` on every update, so EF adds `WHERE xmin = @original` to each UPDATE, and a stale write matches 0 rows and throws `DbUpdateConcurrencyException`, which the API returns as 409 Conflict. We chose this over a hand-written `int Version` column because it needs no code in each transition and no extra column, and over pessimistic locking (`SELECT ... FOR UPDATE`) because conflicts are rare and we don't want to hold row locks across a request. The trade-offs: it ties us to PostgreSQL, `xmin` changes on any update to the row (not only status changes), and clients must reload and retry after a 409.

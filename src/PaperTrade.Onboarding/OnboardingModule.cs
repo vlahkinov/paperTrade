@@ -65,7 +65,17 @@ public static class OnboardingModule
                 return Results.Conflict(new { error = exception.Message });
             }
 
-            await db.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Results.Conflict(new
+                {
+                    error = "The application was changed by another request. Reload it and try again."
+                });
+            }
 
             return Results.Ok(new
             {

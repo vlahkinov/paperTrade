@@ -20,6 +20,10 @@ public sealed class OnboardingApplication
     public DateTimeOffset LastUpdatedAt { get; private set; }
     public string? RejectionReason { get; private set; }
 
+    // Concurrency token. Mapped to PostgreSQL's xmin system column, which Postgres
+    // changes on every update; the domain never sets it.
+    public uint Version { get; private set; }
+
     public static OnboardingApplication Register(Guid clientId, DateTimeOffset registeredAt)
     {
         if (clientId == Guid.Empty)

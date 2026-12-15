@@ -24,5 +24,6 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
         application.Property(x => x.RegisteredAt).HasColumnName("registered_at").IsRequired();
         application.Property(x => x.LastUpdatedAt).HasColumnName("last_updated_at").IsRequired();
         application.Property(x => x.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(500);
+        application.Property(x => x.Version).IsRowVersion();
     }
 }
