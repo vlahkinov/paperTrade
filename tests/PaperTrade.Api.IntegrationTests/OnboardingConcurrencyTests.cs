@@ -28,19 +28,16 @@ public sealed class OnboardingConcurrencyTests : IAsyncLifetime
     {
         var applicationId = await RegisterAndSubmitDocumentsAsync();
 
-        // Two requests load the same application at the same time.
         await using var firstRequest = CreateDbContext();
         await using var secondRequest = CreateDbContext();
         var firstCopy = await firstRequest.Applications.SingleAsync(x => x.Id == applicationId);
         var secondCopy = await secondRequest.Applications.SingleAsync(x => x.Id == applicationId);
 
-        // Both copies are still DocumentsSubmitted, so both transitions pass the domain check.
         firstCopy.Verify(Now.AddMinutes(10));
         secondCopy.Reject("Document expired", Now.AddMinutes(10));
 
         await firstRequest.SaveChangesAsync();
 
-        // The second save carries an old xmin, matches 0 rows, and EF throws.
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => secondRequest.SaveChangesAsync());
 
         await using var verifyContext = CreateDbContext();

@@ -2,6 +2,8 @@ namespace PaperTrade.Onboarding.Domain;
 
 public sealed class OnboardingApplication
 {
+    public const int MaxRejectionReasonLength = 500;
+
     private OnboardingApplication() { }
 
     private OnboardingApplication(Guid id, Guid clientId, DateTimeOffset registeredAt)
@@ -20,8 +22,6 @@ public sealed class OnboardingApplication
     public DateTimeOffset LastUpdatedAt { get; private set; }
     public string? RejectionReason { get; private set; }
 
-    // Concurrency token. Mapped to PostgreSQL's xmin system column, which Postgres
-    // changes on every update; the domain never sets it.
     public uint Version { get; private set; }
 
     public static OnboardingApplication Register(Guid clientId, DateTimeOffset registeredAt)
@@ -53,8 +53,16 @@ public sealed class OnboardingApplication
         EnsureStatus(KycStatus.DocumentsSubmitted);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
+        var trimmedReason = reason.Trim();
+        if (trimmedReason.Length > MaxRejectionReasonLength)
+        {
+            throw new ArgumentException(
+                $"Rejection reason must be at most {MaxRejectionReasonLength} characters.",
+                nameof(reason));
+        }
+
         Status = KycStatus.Rejected;
-        RejectionReason = reason.Trim();
+        RejectionReason = trimmedReason;
         LastUpdatedAt = rejectedAt;
     }
 
