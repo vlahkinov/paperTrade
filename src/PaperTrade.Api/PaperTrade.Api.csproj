@@ -16,6 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\PaperTrade.Identity\PaperTrade.Identity.csproj" />
     <ProjectReference Include="..\PaperTrade.Onboarding\PaperTrade.Onboarding.csproj" />
   </ItemGroup>
 

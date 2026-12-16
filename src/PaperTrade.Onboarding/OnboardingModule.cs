@@ -13,7 +13,6 @@ public static class OnboardingModule
         string connectionString)
     {
         services.AddDbContext<OnboardingDbContext>(options => options.UseNpgsql(connectionString));
-        services.AddSingleton(TimeProvider.System);
         return services;
     }
 

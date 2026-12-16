@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using System.Text.Json.Serialization;
+using PaperTrade.Identity;
 using PaperTrade.Onboarding;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,7 +19,14 @@ builder.Services
         name: "postgres",
         tags: ["ready"]);
 
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddIdentityModule(postgresConnectionString);
 builder.Services.AddOnboardingModule(postgresConnectionString);
+
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddComplianceUserSeeder();
+}
 
 var app = builder.Build();
 
@@ -32,6 +40,10 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
     Predicate = check => check.Tags.Contains("ready")
 });
 
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapIdentityEndpoints();
 app.MapOnboardingEndpoints();
 
 app.Run();

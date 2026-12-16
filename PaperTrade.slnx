@@ -1,10 +1,12 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/PaperTrade.Api/PaperTrade.Api.csproj" />
+    <Project Path="src/PaperTrade.Identity/PaperTrade.Identity.csproj" />
     <Project Path="src/PaperTrade.Onboarding/PaperTrade.Onboarding.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PaperTrade.Api.IntegrationTests/PaperTrade.Api.IntegrationTests.csproj" />
+    <Project Path="tests/PaperTrade.Identity.UnitTests/PaperTrade.Identity.UnitTests.csproj" />
     <Project Path="tests/PaperTrade.Onboarding.UnitTests/PaperTrade.Onboarding.UnitTests.csproj" />
   </Folder>
 </Solution>

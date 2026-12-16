@@ -1,8 +1,10 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using PaperTrade.Onboarding.Domain;
 using PaperTrade.Onboarding.Infrastructure;
 using TransitionResult = Microsoft.AspNetCore.Http.HttpResults.Results<
@@ -15,54 +17,113 @@ namespace PaperTrade.Onboarding.Api;
 
 internal static class OnboardingEndpoints
 {
+    private const string CompliancePolicy = "Compliance";
+    private const int MaxReviewQueueSize = 100;
+
     public static void Map(IEndpointRouteBuilder endpoints)
     {
-        var client = endpoints.MapGroup("/api/onboarding").WithTags("Onboarding");
+        var client = endpoints.MapGroup("/api/onboarding")
+            .WithTags("Onboarding")
+            .RequireAuthorization();
         client.MapPost("/", Register);
+        client.MapGet("/me", GetMine);
         client.MapGet("/{id:guid}", GetById);
         client.MapPost("/{id:guid}/documents", SubmitDocuments);
 
-        var admin = endpoints.MapGroup("/api/admin/onboarding").WithTags("Onboarding administration");
+        var admin = endpoints.MapGroup("/api/admin/onboarding")
+            .WithTags("Onboarding administration")
+            .RequireAuthorization(CompliancePolicy);
+        admin.MapGet("/", ListForReview);
         admin.MapPost("/{id:guid}/verify", Verify);
         admin.MapPost("/{id:guid}/reject", Reject);
     }
 
-    private static async Task<Created<OnboardingApplicationResponse>> Register(
+    private static async Task<Results<Created<OnboardingApplicationResponse>, ProblemHttpResult>> Register(
+        ClaimsPrincipal user,
         OnboardingDbContext db,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var application = OnboardingApplication.Register(Guid.NewGuid(), timeProvider.GetUtcNow());
+        var clientId = user.GetClientId();
 
+        if (await db.Applications.AnyAsync(x => x.ClientId == clientId, cancellationToken))
+        {
+            return ApplicationAlreadyExists();
+        }
+
+        var application = OnboardingApplication.Register(clientId, timeProvider.GetUtcNow());
         db.Applications.Add(application);
-        await db.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            return ApplicationAlreadyExists();
+        }
 
         return TypedResults.Created(
             $"/api/onboarding/{application.Id}",
             OnboardingApplicationResponse.From(application));
     }
 
-    private static async Task<Results<Ok<OnboardingApplicationResponse>, NotFound>> GetById(
-        Guid id,
+    private static async Task<Results<Ok<OnboardingApplicationResponse>, NotFound>> GetMine(
+        ClaimsPrincipal user,
         OnboardingDbContext db,
         CancellationToken cancellationToken)
     {
+        var clientId = user.GetClientId();
         var application = await db.Applications
             .AsNoTracking()
-            .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+            .SingleOrDefaultAsync(x => x.ClientId == clientId, cancellationToken);
 
         return application is null
             ? TypedResults.NotFound()
             : TypedResults.Ok(OnboardingApplicationResponse.From(application));
     }
 
+    private static async Task<Results<Ok<OnboardingApplicationResponse>, NotFound>> GetById(
+        Guid id,
+        ClaimsPrincipal user,
+        OnboardingDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var clientId = user.GetClientId();
+        var application = await db.Applications
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == id && x.ClientId == clientId, cancellationToken);
+
+        return application is null
+            ? TypedResults.NotFound()
+            : TypedResults.Ok(OnboardingApplicationResponse.From(application));
+    }
+
+    private static async Task<Ok<List<OnboardingApplicationResponse>>> ListForReview(
+        OnboardingDbContext db,
+        CancellationToken cancellationToken,
+        KycStatus status = KycStatus.DocumentsSubmitted)
+    {
+        var applications = await db.Applications
+            .AsNoTracking()
+            .Where(x => x.Status == status)
+            .OrderBy(x => x.LastUpdatedAt)
+            .Take(MaxReviewQueueSize)
+            .ToListAsync(cancellationToken);
+
+        return TypedResults.Ok(applications.Select(OnboardingApplicationResponse.From).ToList());
+    }
+
     private static Task<TransitionResult> SubmitDocuments(
         Guid id,
+        ClaimsPrincipal user,
         OnboardingDbContext db,
         TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
         ApplyTransitionAsync(
             id,
+            user.GetClientId(),
             db,
             application => application.SubmitDocuments(timeProvider.GetUtcNow()),
             cancellationToken);
@@ -74,6 +135,7 @@ internal static class OnboardingEndpoints
         CancellationToken cancellationToken) =>
         ApplyTransitionAsync(
             id,
+            ownerClientId: null,
             db,
             application => application.Verify(timeProvider.GetUtcNow()),
             cancellationToken);
@@ -86,17 +148,21 @@ internal static class OnboardingEndpoints
         CancellationToken cancellationToken) =>
         ApplyTransitionAsync(
             id,
+            ownerClientId: null,
             db,
             application => application.Reject(request.Reason!, timeProvider.GetUtcNow()),
             cancellationToken);
 
     private static async Task<TransitionResult> ApplyTransitionAsync(
         Guid id,
+        Guid? ownerClientId,
         OnboardingDbContext db,
         Action<OnboardingApplication> transition,
         CancellationToken cancellationToken)
     {
-        var application = await db.Applications.FindAsync([id], cancellationToken);
+        var application = await db.Applications.SingleOrDefaultAsync(
+            x => x.Id == id && (ownerClientId == null || x.ClientId == ownerClientId),
+            cancellationToken);
         if (application is null)
         {
             return TypedResults.NotFound();
@@ -135,4 +201,10 @@ internal static class OnboardingEndpoints
 
         return TypedResults.Ok(OnboardingApplicationResponse.From(application));
     }
+
+    private static ProblemHttpResult ApplicationAlreadyExists() =>
+        TypedResults.Problem(
+            title: "Application already exists",
+            detail: "This client already has an onboarding application.",
+            statusCode: StatusCodes.Status409Conflict);
 }
